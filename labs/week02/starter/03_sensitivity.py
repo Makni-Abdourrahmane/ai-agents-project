@@ -19,7 +19,11 @@ from __future__ import annotations
 import argparse
 
 from documents import DOCS, GOLD
+import json
+
+import extractor
 from extractor import SYSTEM_ZERO_SHOT, get_client, run_variant
+from documents import EXAMPLE_POOL
 from scoring import compare
 
 from project.trace import write_json
@@ -62,7 +66,69 @@ def build_system(variant: str) -> str:
                    needed to attribute it. Week 13 asks who a system works
                    for, and this is what it costs to answer with evidence.
     """
-    raise NotImplementedError("TODO 8: build the variant")
+    pool = {doc.id: (doc, gold) for doc, gold in EXAMPLE_POOL}
+
+    def block(examples) -> str:
+        parts = ["Examples. Quotes are short spans copied exactly from the message."]
+        for text, gold, quote in examples:
+            assert quote in text, f"example quote is not verbatim: {quote!r}"
+            record = {"category": gold.category, "urgency": gold.urgency,
+                      "due_date": gold.due_date, "quote": quote}
+            parts.append(f"Message: {text}\nRecord: "
+                         f"{json.dumps(record, ensure_ascii=False)}")
+        return "\n\n".join(parts) + "\n"
+
+    def from_pool(pairs):
+        return [(pool[i][0].text, pool[i][1], q) for i, q in pairs]
+
+    # The same four examples, in the same order, as block 3.
+    baseline_examples = from_pool([
+        ("EX-03", "Ersatz waere bis zum 20/09/2026 gut."),
+        ("EX-01", "I can still get in through the main door, so it is not blocking me."),
+        ("EX-04", "For information only"),
+        ("EX-02", "Intervention immediate necessaire."),
+    ])
+    baseline = SYSTEM_ZERO_SHOT + "\n" + block(baseline_examples)
+
+    if variant in ("baseline", "no_delimiter"):
+        # no_delimiter keeps the prompt text identical; what changes is where
+        # the document goes (see patch_no_delimiter below).
+        return baseline
+    if variant == "role":
+        return "You are a senior service desk analyst.\n" + baseline
+    if variant == "reordered":
+        reordered = [baseline_examples[i] for i in (3, 2, 1, 0)]
+        return SYSTEM_ZERO_SHOT + "\n" + block(reordered)
+    if variant == "english_only":
+        # Same count (4). The pool has only three English messages, and none
+        # is hardware with a calendar date, so EX-03 is replaced by an English
+        # translation of itself with the same gold record. EX-02 (fr,
+        # facilities urgent) is replaced by EX-06 (en, facilities urgent).
+        ex03_doc, ex03_gold = pool["EX-03"]
+        ex03_en = ("The laptop from the meeting room no longer charges, the "
+                   "power supply is probably faulty. A replacement by "
+                   "20/09/2026 would be good.")
+        english = [
+            (ex03_en, ex03_gold, "A replacement by 20/09/2026 would be good."),
+            baseline_examples[1],
+            baseline_examples[2],
+            (pool["EX-06"][0].text, pool["EX-06"][1],
+             "This is getting worse by the hour."),
+        ]
+        return SYSTEM_ZERO_SHOT + "\n" + block(english)
+    raise ValueError(f"unknown variant {variant!r}")
+
+
+def patch_no_delimiter() -> None:
+    """Put the instruction and the document in ONE user message.
+
+    In this lab the thing separating the document from the instruction is
+    the system/user split in extractor.build_messages, so that is the
+    delimiter removed. Only this script is affected.
+    """
+    def one_message(system: str, document_text: str) -> list[dict]:
+        return [{"role": "user", "content": system + "\n" + document_text}]
+    extractor.build_messages = one_message
 
 
 def main() -> int:
@@ -77,6 +143,8 @@ def main() -> int:
                        DOCS, GOLD)[0]
     if args.variant == "baseline":
         return 0
+    if args.variant == "no_delimiter":
+        patch_no_delimiter()
     other = run_variant(client, build_system(args.variant), args.variant,
                         DOCS, GOLD)[0]
 
