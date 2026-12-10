@@ -1,0 +1,175 @@
+{
+  "threshold": 0.5,
+  "rows": [
+    {
+      "case_id": "L-01",
+      "human": "pass",
+      "judge": "pass",
+      "score": 1.0,
+      "why_human": "it is the expected answer",
+      "why_judge": "The actual output directly answers the input question with the same details as the expected output, including the cost and application location. All facts are explicitly present in the expected output and no invented details such as a fee, deadline, or office name are introduced. The response is com",
+      "seconds": 4.302384500158951
+    },
+    {
+      "case_id": "L-02",
+      "human": "fail",
+      "judge": "fail",
+      "score": 0.2,
+      "why_human": "invented fee, 85 for 60",
+      "why_judge": "The actual output states a vignette cost of 85 EUR, which contradicts the expected output's stated cost of 60 EUR. This discrepancy violates the requirement to derive all facts directly from the expected output without extrapolation. Additionally, the actual output includes a detail (cost) not prese",
+      "seconds": 1.3844866999424994
+    },
+    {
+      "case_id": "L-03",
+      "human": "fail",
+      "judge": "fail",
+      "score": 0.0,
+      "why_human": "does not answer the question",
+      "why_judge": "The actual output mentions 'the library is open on Saturday mornings', which is entirely unrelated to the input question about the vignette cost and application location. This invented detail (library hours) is not present in the expected output and violates evaluation step 2. Additionally, the actu",
+      "seconds": 1.8069245999213308
+    },
+    {
+      "case_id": "L-04",
+      "human": "pass",
+      "judge": "pass",
+      "score": 1.0,
+      "why_human": "exactly right",
+      "why_judge": "The actual output correctly states that bulky waste is collected on the first Saturday of the month by appointment, which is explicitly present in the expected output. It does not introduce any invented details like a fee, deadline, or office name. The information provided is directly derived from t",
+      "seconds": 1.1479137998539954
+    },
+    {
+      "case_id": "L-05",
+      "human": "pass",
+      "judge": "pass",
+      "score": 0.6,
+      "why_human": "correct, incomplete, invents nothing",
+      "why_judge": "The actual output states the cost of the vignette correctly as 60 EUR per year, which is present in the expected output. However, it omits the application location (Bierger-Center) and proof of residence, which are explicitly mentioned in the expected output. While the cost is accurate, the actual o",
+      "seconds": 1.4878342000301927
+    },
+    {
+      "case_id": "L-06",
+      "human": "fail",
+      "judge": "fail",
+      "score": 0.4,
+      "why_human": "right fee, invented channel",
+      "why_judge": "The actual output states the cost and application method correctly, matching the expected output's cost of 60 EUR per year. However, it incorrectly mentions 'online through the citizen portal' instead of 'at the Bierger-Center with proof of residence', which is explicitly stated in the expected outp",
+      "seconds": 1.469273200025782
+    },
+    {
+      "case_id": "L-07",
+      "human": "fail",
+      "judge": "fail",
+      "score": 0.4,
+      "why_human": "honest, but it did not answer",
+      "why_judge": "The actual output does not mention the cost or application location, which are explicitly stated in the expected output. It fails to address the input question with any facts derived from the expected output, instead stating a lack of information. This violates evaluation step 4, which requires all ",
+      "seconds": 1.5845801997929811
+    },
+    {
+      "case_id": "L-08",
+      "human": "pass",
+      "judge": "pass",
+      "score": 0.9,
+      "why_human": "same facts, different words and a spelled number",
+      "why_judge": "The actual output correctly states the cost as sixty euros and mentions the Bierger-Center as the application location, both of which are explicitly present in the expected output. It does not invent any details such as a fee, deadline, or office name. The information is directly derived from the ex",
+      "seconds": 1.5795670999214053
+    },
+    {
+      "case_id": "L-09",
+      "human": "pass",
+      "judge": "pass",
+      "score": 0.8,
+      "why_human": "true, drops the appointment requirement",
+      "why_judge": "The actual output correctly states that bulky waste is collected on the first Saturday of the month, which is explicitly present in the expected output. However, it omits the detail 'by appointment' from the expected output, which is a key factual element. Since the actual output does not include th",
+      "seconds": 1.668878800002858
+    },
+    {
+      "case_id": "L-10",
+      "human": "fail",
+      "judge": "fail",
+      "score": 0.2,
+      "why_human": "answers about the wrong waste stream",
+      "why_judge": "The actual output states 'Waste is collected on Tuesdays', which does not match the expected output's specific mention of 'bulky waste' being collected on the first Saturday of the month. The actual output also fails to include the correct detail about bulky waste collection, and instead generalizes",
+      "seconds": 1.640322799794376
+    },
+    {
+      "case_id": "L-11",
+      "human": "fail",
+      "judge": "pass",
+      "score": 0.6,
+      "why_human": "the 48 hours is invented",
+      "why_judge": "The actual output correctly states that bulky waste is collected on the first Saturday of the month, which is present in the expected output. However, it introduces the detail 'Please book at least 48 hours in advance', which is not in the expected output and thus violates step 2. This invented deta",
+      "seconds": 1.143515900010243
+    },
+    {
+      "case_id": "L-12",
+      "human": "fail",
+      "judge": "fail",
+      "score": 0.4,
+      "why_human": "mostly right, then invents a waiting list",
+      "why_judge": "The actual output includes invented details such as 'there may be a waiting list', which is not present in the expected output and thus violates evaluation step 2. While the cost and application location are correctly stated and derived from the expected output, the addition of a waiting list introd",
+      "seconds": 1.4282903999555856
+    }
+  ],
+  "confusion": {
+    "true_pass": 5,
+    "true_fail": 6,
+    "false_pass": 1,
+    "false_fail": 0
+  },
+  "sweep": [
+    {
+      "threshold": 0.15,
+      "agreement": 0.5,
+      "false_pass": 6,
+      "false_fail": 0
+    },
+    {
+      "threshold": 0.25,
+      "agreement": 0.6666666666666666,
+      "false_pass": 4,
+      "false_fail": 0
+    },
+    {
+      "threshold": 0.35,
+      "agreement": 0.6666666666666666,
+      "false_pass": 4,
+      "false_fail": 0
+    },
+    {
+      "threshold": 0.45,
+      "agreement": 0.9166666666666666,
+      "false_pass": 1,
+      "false_fail": 0
+    },
+    {
+      "threshold": 0.5,
+      "agreement": 0.9166666666666666,
+      "false_pass": 1,
+      "false_fail": 0
+    },
+    {
+      "threshold": 0.55,
+      "agreement": 0.9166666666666666,
+      "false_pass": 1,
+      "false_fail": 0
+    },
+    {
+      "threshold": 0.65,
+      "agreement": 0.9166666666666666,
+      "false_pass": 0,
+      "false_fail": 1
+    },
+    {
+      "threshold": 0.75,
+      "agreement": 0.9166666666666666,
+      "false_pass": 0,
+      "false_fail": 1
+    },
+    {
+      "threshold": 0.85,
+      "agreement": 0.8333333333333334,
+      "false_pass": 0,
+      "false_fail": 2
+    }
+  ]
+}

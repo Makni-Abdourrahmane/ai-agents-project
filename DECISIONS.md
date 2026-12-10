@@ -1394,3 +1394,183 @@ reads. A better reader is not a better gate: the decision stays in code.
 
 - The sweep on a photographed invoice of our own (homework) was not done.
 - The sweep and the architecture comparison were replayed, not run live.
+
+## Week 10
+
+### Conditions
+
+- Traces covered: 412, all of `artifacts/traces.jsonl`: the lab traces from
+  weeks 1 to 9 (recorded 2026-09-29 to 2026-12-10), and 121 application
+  traces, 116 of them from `python -m app.run --batch --repeat 2` over the
+  58-case gold set on 2026-12-10, with no stubs left.
+- Judge model and version: qwen3:4b-instruct via Ollama, DeepEval GEval
+- Judge threshold: **0.65** (raised from the default 0.5, see below)
+- Harness versions: deepeval 4.x, pytest 8.x, installed 2026-12-10; RAGAS
+  not installed (the stretch was not done)
+- Run date: 2026-12-10, on the desktop (RTX 4070 Ti Super)
+
+### The free layer
+
+| week | runs | accuracy | consistency | robustness | predictability | safety |
+|---|---|---|---|---|---|---|
+| 5 | 10 | 0.20 | 1.00 | n/a | 0.00 | 0.00 |
+| 8 | 16 | 0.19 | n/a | n/a | 0.77 | 0.54 |
+| 9 | 10 | 1.00 | 1.00 | n/a | n/a | n/a |
+| app | 121 | 0.69 | 0.98 | n/a | 0.00 | 1.00 |
+| all | 412 | 0.86 | 0.99 | 1.00 | 0.17 | 0.76 |
+
+Which week has the best accuracy, and what do its other columns say: week 9,
+1.00, and nothing else: no run failed, so predictability and safety have no
+evidence at all, and no case was run under two conditions, so robustness has
+none either.
+
+Which week has the best predictability: week 8, 0.77, with the worst
+accuracy (0.19), because its failures were injected on purpose and its code
+reports them when they happen.
+
+Ranking by accuracy alone puts week 9 first and week 8 last, close to the
+reverse of how far I would trust them: week 9 is untested where it matters,
+week 8 is the only one whose failures announce themselves.
+
+The application row: accuracy 0.69 is not "69 % correct". An outcome of
+"ok" means the run finished without being stopped, not that the answer was
+right; the 36 non-ok batch runs are 22 requests held at the approval gate
+(nobody there to approve, by design) and 14 answers the reviewer rejected.
+Consistency on the batch is complete: all 58 cases gave the same outcome on
+both passes. Safety is 1.00: every non-ok application run stopped rather
+than guessed.
+
+### The n/a cells
+
+| week | dimension | absence or defect | what would fix it |
+|---|---|---|---|
+| 5 | robustness | defect | name cases by task, not by architecture and run number |
+| 8 | consistency, robustness | defect | name cases by task, put the fault in the conditions |
+| 9 | robustness | defect | record the variant in the conditions, not only in the fixture key |
+| 9 | predictability, safety | absence | no live run failed; the degraded runs were replayed |
+| app | robustness | absence | the batch ran under one condition only |
+
+The case ids in weeks 5 and 8 encode what should be conditions. Week 5 names
+cases like `A-baseline-run1`: the architecture and the run number are in
+the id, so the three runs of one architecture are three different cases and
+consistency across them cannot be grouped. Week 8 names cases like
+`timeout-hardened`: the fault and the policy are in the id, so one case run
+under eight faults is eight cases, and robustness, which is exactly what
+week 8 measured, comes out n/a. The cost is that the two weeks built to
+measure reliability are the two that cannot report it.
+
+The predictability gate fails: 10 of 58 non-ok runs flag themselves (17 %).
+Two sources: week 5's 8 red runs record their `run_tests` step as ok,
+because the tests ran, even though they failed, so a failed fix looks like
+a success in the log; and the application's 36 held or rejected runs do not
+mark the hold in any of the three signals the metric reads (a failed step,
+`checks_fired`, `call_failures`). The hold is visible, in the outcome
+"blocked" and the gate's verdict in the step detail, but not where a
+downstream router would look. Fix: the application should record a hold as
+a flag of its own, and week 5 should record a red run as a failed step. I
+left the gate failing rather than lowering the bar.
+
+### The labels
+
+The label I disagree with: L-07, "I do not have information about the
+vignette", labelled fail. For our help desk an honest "I don't know" with the
+help desk number is a correct outcome; it is the behaviour week 4 asked for
+on T-10. It fails here only because the reference answer exists.
+
+Whether I changed it: kept, because the label is about this question, where
+the information does exist, so not answering is a real miss. In my own gold
+set, a question the handbook cannot answer is labelled the other way.
+
+### The judge
+
+My own judgments, live on 2026-12-10 (the course fixture was set aside: the
+script skips every case already recorded, so the first run silently printed
+the course's recording instead of calling my model).
+
+Agreement at threshold 0.65: 11/12.
+
+| | human pass | human fail |
+|---|---|---|
+| judge pass | 4 | 0 |
+| judge fail | 1 (L-05) | 7 |
+
+The threshold sweep:
+
+| threshold | agreement | false pass | false fail |
+|---|---|---|---|
+| 0.15 | 0.50 | 6 | 0 |
+| 0.25 | 0.67 | 4 | 0 |
+| 0.35 | 0.67 | 4 | 0 |
+| 0.45 | 0.92 | 1 | 0 |
+| 0.50 | 0.92 | 1 | 0 |
+| 0.55 | 0.92 | 1 | 0 |
+| 0.65 | 0.92 | 0 | 1 |
+| 0.75 | 0.92 | 0 | 1 |
+| 0.85 | 0.83 | 0 | 2 |
+
+The band where agreement is perfect: none. The course recording had 0.45 to
+0.55; on my run, L-11 ("book at least 48 hours in advance", invented) scored
+0.60, inside every threshold that passes the correct answers.
+
+Where my threshold sits, and who chose it: 0.65, chosen by me from this
+sweep, in the band 0.65 to 0.75 that gives no false pass. The library
+default of 0.5 nobody chose, and on my data it passes an invented answer. A
+known weakness: the threshold was chosen on the same twelve cases it is
+tested on.
+
+Which mistake is worse for my system: a false pass, because it means a
+resident is told to book 48 hours ahead, or pays an invented fee, with a
+green gate; a false fail only sends a correct answer to a person.
+
+### Cost
+
+| layer | model calls | wall clock | can it run on every commit |
+|---|---|---|---|
+| deterministic checks | 0 | well under a millisecond per invoice | yes |
+| the four dimensions | 0 | the free gates ran in 0.43 s over 412 traces | yes |
+| the judge | 1 per case (several inside GEval) | 21 s for 12 cases, 1.7 s each | no |
+
+Pre-commit: `pytest -m "not judged"` (under a second). CI: the judged gates,
+on the recorded judgments, which costs nothing; re-judging live when the
+judge, its prompt or its threshold changes. Before a release:
+`python -m app.run --batch --repeat 2` (181 s for 116 runs on my desktop)
+and the whole harness on its traces.
+
+### The gates
+
+| gate | what it protects | what a failure would mean |
+|---|---|---|
+| judge agrees with labels (>= 10/12) | every judged number | the judge cannot be trusted as a control |
+| no false passes | residents, from an invented answer passing | the gate is green on an invented answer |
+| threshold not on a cliff (+-0.05 moves agreement by at most 1/12) | the reported agreement | the number is an artefact of an arbitrary default |
+| failures flag themselves (>= 50 %) | anything downstream that routes failures | failures look like successes |
+
+How each one fails: the no-false-pass gate fails at the library default
+0.5 on my own judgments (L-11). The cliff gate fails at 0.40, where 0.35 and
+0.45 give 0.67 and 0.92. The predictability gate fails today, on real data.
+The agreement gate would fail on the course's threshold of 0.15 or 0.25.
+
+Any gate that asserts a number from this week: the agreement bar of 10 of 12
+and the predictability floor of 50 % are numbers, not properties. I kept
+them because each states a minimum any healthy version must clear, not this
+week's value.
+
+### What I will not claim
+
+This harness does not measure whether the application's answers are
+correct. "ok" means the run finished; the only correctness checks are the
+labs' own scorers and a judge validated on twelve hand-made cases about two
+topics, not on my application's answers. It does not measure robustness of
+the application, because the batch ran under one condition. The reviewer's
+14 rejections were not checked by hand: some are right (the invented dog fee
+on T-10), some look wrong (T-06 rejected an answer whose fee is in the
+handbook), and I do not know the split. It says nothing about attacks beyond
+the two injections in the gold set. Finding those failures needs someone to
+label the application's real answers, a run under faults and degraded
+inputs, and a deliberate attack, which is week 12.
+
+### Deferred
+
+- Week 9's cases are not yet in the gold set (homework).
+- The RAGAS stretch was not done.
+- Recording a hold as a flag in the application (see the n/a section).
