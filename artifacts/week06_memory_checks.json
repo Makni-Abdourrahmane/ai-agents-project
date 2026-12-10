@@ -1,0 +1,16 @@
+{
+  "survives_restart": true,
+  "scoped": true,
+  "forget_existing": true,
+  "forget_again": false,
+  "k_cost": {
+    "1": 19,
+    "3": 58,
+    "5": 96,
+    "10": 192
+  },
+  "at_400": {
+    "file_kb": 80.7,
+    "load_and_search_ms": 1.04
+  }
+}

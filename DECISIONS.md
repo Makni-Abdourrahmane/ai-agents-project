@@ -742,3 +742,143 @@ written as a prohibition: do not lower the constant to 19).
   results above come from `traces.jsonl`. The script now writes the replay to
   `week05_architectures_replay.json`, so rerun the live comparison if the
   file itself is needed.
+
+## Week 6
+
+**Run conditions.** MCP SDK version: [mcp 2.0.0rc1] | specification revision:
+2026-07-28 | model: [qwen2.5:7b, for the memory on/off comparison only] |
+served locally | date: [2026-12-10]
+
+### 1. The handle
+
+Format I chose: [`fact-` followed by 12 random URL-safe characters from
+`secrets.token_urlsafe(9)`, about 72 bits, for example `fact-VgzI-nGWCUca`.
+Cases use the course's `case-` plus 12 random hex characters.]
+
+A guessable handle would expose: [other residents' data. With sequential
+handles like `fact-0007`, anyone who sees one handle knows roughly how many
+facts exist and can try `fact-0006`. Any tool that takes a handle, such as
+`forget`, would then work on someone else's fact: reading or deleting another
+resident's data by guessing a number. A random handle cannot be guessed from
+another one.]
+
+### 2. Conflict and retention
+
+- A write that contradicts an older fact: [keep both], because [overwriting
+  loses what changed and when. Every fact carries the date it was written,
+  and search returns the newest first, so the agent sees the current fact
+  first and the history is still there. The cost is that recall can return
+  two contradictory facts, so the dates are part of each line the model
+  reads.]
+- How long a record lives: [180 days. A fact older than that is deleted the
+  next time the store is written to or searched], because [it covers an
+  ongoing case with room to spare, and "forever" is not a defensible answer
+  for a public service holding residents' data. 180 days is my choice, not
+  a legal requirement I checked.]
+
+### 3. What k costs
+
+k = [3]. Tokens added per call: [about 58, estimated at four characters per
+token, measured by `00_memory_checks.py` on 2026-12-10: about 19 per fact, so
+k = 1 costs 19, k = 5 costs 96 and k = 10 costs 192].
+
+Search is scoped to one resident before anything is scored, and
+`00_memory_checks.py` checks that another resident's facts never come back.
+
+At four hundred facts in the store, this design [still works but shows its
+limits. The store is one JSON file of about 81 KB (80.7 KB measured), and
+one load plus search took 1.04 ms on my laptop. Every call loads the whole
+file and scores every fact of that resident, so cost grows with the
+store, not with k. k only bounds what reaches the model, not the work behind
+it. Keyword overlap also gets worse with more facts: more of them share words
+like "invoice", so the top three are more often the wrong three. That is what
+week 7 replaces with embeddings, behind the same `search` method.]
+
+### 4. Memory off against memory on
+
+My own experiment (`04_memory_on_off.py`; the course gives no script for it).
+A resident asks what a year of waste collection costs. Memory on: the store
+already holds "240 litre bin, collected fortnightly" and the agent has a
+`recall` tool. Memory off: the agent must ask, and the resident answers in a
+second turn. Correct answer 245.00 EUR. qwen2.5:7b, 3 runs each, 2026-12-10.
+
+| | tokens (mean) | turns to finish | finished |
+|---|---|---|---|
+| memory off | 707 | 2, 2, 2 | 3/3 |
+| memory on | 1,539 | not finished, 1, not finished | 1/3 |
+
+The result went the opposite way from the expected one. Memory on cost twice
+the tokens and finished less often:
+
+- run 1: it used the memory, then got the arithmetic wrong: "231.00 EUR"
+  instead of 245.
+- run 2: correct in one turn, the expected win, at 2,396 tokens.
+- run 3: it never called `recall`. It asked the resident for their bin size
+  (691 tokens, the same as one turn without memory), so the memory was there
+  and unused.
+
+Memory off was always right because it asked, got the facts as text, and
+calculated with them in plain view. What memory buys is one fewer question to
+the resident, and it only bought that once in three runs. On this model I
+would not count on the agent deciding to use memory: the lookup should happen
+in code before the model is called, so the facts arrive in the prompt instead
+of depending on a tool call. The arithmetic error is the same week 4 lesson:
+it should go through a calculator.
+
+### 5. The protocol, at the wire
+
+| server mode | status | Mcp-Session-Id | answered |
+|---|---|---|---|
+| stateless_http=True | 200 | none | yes |
+| stateless_http=False | 400 | 61bf06791d174e829772059f2c745078 | no |
+
+The error the session-mode server returned, quoted exactly:
+
+`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Bad Request: Missing session ID"}}`
+
+All three checks passed, including the one that matters: the identical
+request is refused when the stateless mode is switched off.
+
+Why the two-server handle demonstration does not prove this on its own:
+[`01_mcp_client.py` opened a case on :8000 and redeemed the handle on :8001,
+and it worked. But each call opened its own connection and the state was in a
+shared file, so it would work under the old session-based protocol too. It
+proves that two processes can read one file, not that the protocol carries no
+session. A test only proves something if it fails when the thing is switched
+off, and this one would not.]
+
+One thing I found while building it: my first version also sent the
+revision 2026-07-28 headers (`MCP-Protocol-Version`, `Mcp-Method`). With
+those, the session-mode server answered too (200), because this SDK version
+serves both protocol generations from one server and the headers mark the
+request as new-style. The demonstration only works with the plain request, so
+the headers are left out.
+
+### 6. What forget does not reach
+
+`forget` deletes the fact from the store, permanently. It does not reach
+anything already copied out of it: a conversation where `recall` already put
+the fact into the messages, a trace in `traces.jsonl` that recorded the answer,
+a log line, or a backup of `memory_store.json`. For a resident who asks to
+delete something, that means: we can stop using it from now on, but deleting
+it everywhere also needs the traces and backups to be searched and cleaned,
+which this code does not do. Telling them "it is deleted" after only `forget`
+would not be true.
+
+### A2A, observed
+
+`03_a2a.py` ran: the client fetched the agent card and read its `skills`
+field, so question 2 ("summarize") was never sent, because no declared skill
+covers it. The tasks ended in `completed` (with the artifact in
+`artifact.parts`), `failed` (falls back to the local glossary and marks the
+answer degraded), and a 2 second timeout on the client side, where the task
+id is kept because the work may still be running remotely and a discarded id
+can never be checked or cancelled. An artifact with no text part is reported
+as a mismatch rather than turned into a string, so a resident never sees a
+raw dict.
+
+### Deferred
+
+- The take-home (building the A2A channel ourselves) was not done.
+- The two extra scripts, `00_memory_checks.py` and `04_memory_on_off.py`,
+  are mine, not course code.
