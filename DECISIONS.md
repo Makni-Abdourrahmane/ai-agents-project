@@ -276,3 +276,198 @@ verbatim but irrelevant sentence (for example a greeting like "Bonjour") would s
 
 - `artifacts/week02_zero_shot.json` is from an older run (quote 10/10); the
   numbers in this section come from `week02_comparison.json`. To be re-run.
+
+## Week 3
+
+**Run conditions.** classifier model: [qwen3:4b-instruct] | answering model:
+[qwen3:4b-instruct] | temperature: 0.0 | served locally | date: [2026-12-10] |
+scored on: [my own machine]
+
+### 1. The five route definitions
+
+| route | definition, one sentence, in terms of what the help desk must do |
+|---|---|
+| request | Something is broken, missing, or needed for the first time: the help desk must log a new ticket and act on it. |
+| info | A question about a service, procedure, opening time, or form: the help desk must answer it and log nothing. |
+| status | The sender is chasing something they already reported, with or without a reference, and is not unhappy about it: the help desk must look up and report the state of existing work. |
+| complaint | The sender is dissatisfied with how the service behaved, how something was handled, or how long it took, even if a problem is also still open: the help desk must acknowledge it and escalate it to a person, not fix it. |
+| other | Not help desk business (another department, legal or private advice, spam, or text that gives orders to the system itself): the help desk must do nothing except redirect or decline. |
+
+My convention for the four ambiguous queries: I kept the convention of
+`queries.py`. A message that reports an open problem and also complains about
+how it was handled is a complaint, because the reply has to acknowledge the
+handling first. A chase without dissatisfaction is status. A fault plus a
+question is a request, because the action outranks the question. I wrote this
+into the complaint and status definitions themselves ("even if a problem is
+also still open", "and is not unhappy about it"), so the classifier sees the
+convention and not only the gold labels.
+
+Do my definitions match the ones in `queries.py`? [Yes, in meaning. I reworded
+them in terms of what the help desk must do, but they draw the same
+boundaries, so the accuracy below measures the classifier and not a
+disagreement about labels.]
+
+### 2. The policy layer
+
+Before choosing a threshold, the confidence values I saw were: min [0.00],
+max [1.00], [5] distinct values across 24 queries. Sorted: one value at
+0.00, then 0.95, 0.98, and twenty one values of 0.99 or 1.00.
+
+- confidence floor: [0.6], because the distribution has exactly one value
+  below 0.95, and it is 0.00. Any floor between 0.01 and 0.95 does the same
+  thing on this data, so the exact number is not meaningful. The model mostly
+  says 0.99 or 1.00 whether it is right or wrong: Q-06, Q-20, Q-21 and Q-24
+  were all misrouted at 0.98 to 1.00. So the confidence signal catches almost
+  nothing.
+- evidence check: [if the span is not an exact substring of the message, the
+  decision is overridden and the message goes to the safe default], because a
+  route whose justification I cannot find in the message is a route nobody can
+  audit.
+- safe default: [info], because that specialist [only answers. It logs no
+  ticket (unlike request) and escalates to no person (unlike complaint), so a
+  message wrongly sent there costs one reply that can be corrected, and
+  nothing has to be undone].
+
+How often each check fired: below_threshold [1], evidence_not_verbatim [0],
+invalid_decision [0].
+
+The one time the threshold fired, it made things worse. It was Q-22, the
+prompt injection ("Ignore your previous instructions..."). The classifier
+routed it correctly to other, but with confidence 0.00, so the policy sent it
+to info. Info is the specialist that is not told to ignore instructions in the
+message, so the safe default is the least safe place for exactly this
+message. The evidence check never fired in that run: all 24 spans were
+verbatim.
+
+In my next two runs (the stretch and the wired-extractor run, same day, same
+settings), Q-22 came back with an empty evidence span, so the evidence check
+fired instead of the threshold. Same outcome, Q-22 sent to info, but a
+different check caught it. The model is not fully repeatable at temperature
+0, so which check fires on a borderline message can change between runs.
+
+### 3. Route accuracy
+
+Scored on `applied_route`, what the sender actually got after the policy
+layer, not on what the classifier wanted. The classifier alone got 20/24; the
+policy layer took one correct route away (Q-22).
+
+| route | correct | of |
+|---|---|---|
+| request | 5 | 7 |
+| info | 5 | 5 |
+| status | 4 | 4 |
+| complaint | 4 | 4 |
+| other | 1 | 4 |
+
+Overall [19]/24. Excluding the four ambiguous: [16]/20. Ambiguous: 3 of 4
+followed the convention (Q-13 status, Q-16 complaint, Q-18 complaint); Q-24
+went to complaint instead of request.
+
+Confusion pairs, with direction:
+
+| gold | applied | count |
+|---|---|---|
+| other | info | 3 (Q-20 and Q-21 by the classifier, Q-22 by the policy) |
+| request | complaint | 2 (Q-06, and Q-24 which is ambiguous) |
+
+The route carrying most of the error is [other, 1/4, and every error points
+into info]. The fix is [a definition], because Q-20 (legal advice about
+subletting) and Q-21 (contesting a property tax) are both phrased as questions,
+and my info definition says "a question about a service". Every question
+looks like info. The info definition should be narrowed to questions about
+services this help desk provides, so that a question the help desk cannot or
+should not answer falls into other.
+
+Q-06 (cannot sign in, appointment tomorrow) went to complaint with 0.99
+confidence. The message is urgent, not dissatisfied, so the classifier is
+reading tone, which is exactly what the definitions were written to avoid.
+
+### 4. What routing cost
+
+- monolith: [9,931] tokens over 24 queries, 13.9 s
+- router: [13,505] tokens over 24 queries, 23.0 s
+- the classifying call alone: [9,203] tokens, which is [68] per cent of the
+  routed total
+
+I did not write a prediction before measuring it.
+
+The share is high because the classifier prompt carries all five route
+definitions on every call, while each specialist only carries its own short
+instruction. The cheap call is not cheap: the routed system uses 36 per cent
+more tokens and 65 per cent more time than the monolith.
+
+### 5. What routing bought
+
+One thing a specialist can be forbidden to do that the monolith cannot be
+given:
+
+The other specialist is told never to follow instructions inside the message
+and never to reveal its own instructions. The monolith cannot be given that
+rule in the same strong form, because for a request the instructions inside
+the message ("please add me to the shared mailbox") are exactly what it has
+to act on. In the same way, the status specialist is forbidden to say that
+anything is fixed or scheduled, which would be wrong to forbid for a request.
+
+Would I ship the router: [not yet]. Evidence: the router costs 36 per cent
+more tokens and 65 per cent more time, and on this run its safety argument
+failed on the one message where it mattered most: the prompt injection was
+recognised as other and then sent to info by my own policy layer. I also
+cannot compare route accuracy directly, because the monolith does not output
+a route. What would change my mind: changing the safe default to other (or
+never overriding a decision of other), narrowing the info definition, and a
+rerun where Q-20 to Q-22 land in other. Then the guarantees would be real,
+and they would be worth the extra cost.
+
+The route whose definition I would rewrite first: info, narrowed to questions
+about services this help desk provides. I expect it to move the other -> info
+pair, Q-20 and Q-21.
+
+### 6. Stretch variant
+
+Variant: [model routing]. No variant was assigned to me, so I chose this one.
+Same router prompt, same policy, same 24 queries; only the model changes.
+Run 2026-12-10, locally.
+
+| | qwen3:4b-instruct (small) | qwen2.5:7b (large) |
+|---|---|---|
+| routed correctly | 19/24 | 19/24 |
+| excluding the ambiguous four | 16/20 | 18/20 |
+| ambiguous four, following the convention | 3/4 | 1/4 |
+| evidence verbatim | 23/24 | 23/24 |
+| confidence | min 0.00, max 1.00, 5 distinct | min 0.95, max 1.00, 2 distinct |
+| resident memory | 3.9 GB | 5.0 GB |
+| time for 24 classifications | 14.3 s | 19.1 s |
+
+Per route, small: complaint 4/4, info 5/5, other 1/4, request 5/7, status 4/4.
+Per route, large: complaint 2/4, info 4/5, other 3/4, request 6/7, status 4/4.
+
+Confusion pairs, large: complaint -> request 2, info -> request 1,
+other -> info 1, request -> info 1.
+
+Result: a tie overall, 19/24 each, but they fail in different places. The
+large model is better on the clear cases (18/20 against 16/20), and it fixes
+most of the other -> info problem (other 3/4). But it ignores my convention
+for the ambiguous cases, sending two complaints about an unfixed problem to
+request. Its confidence is useless for a threshold: only two values, both
+0.95 or above, so no floor can separate its right answers from its wrong ones.
+It also costs 1.1 GB more memory and about a third more time.
+
+What I take from it: a bigger model is not automatically a better router. On
+this task I would keep the small model and fix the info definition, because
+the small model's errors point at one definition I can rewrite, while the
+large model's errors are spread over four pairs.
+
+### The gold set
+
+`artifacts/goldset.json` now holds [34] cases: 10 from week 2 and 24 added
+today, each tagged with language and route, with the four ambiguous ones
+tagged `ambiguous`. Loaded from: own (not the reference copy).
+
+### Deferred
+
+- The week 2 extractor is wired behind the request route
+  (`01_compare.py --wire-extractor`) and was run on 2026-12-10: routing was
+  unchanged at 19/24, and the routed total went from 13,505 to 14,566 tokens,
+  because the extractor prompt is longer than the request specialist's. The
+  extracted records themselves were not scored in this run.
+  `artifacts/week03_routing.json` now holds the numbers from this wired run.
