@@ -5,6 +5,8 @@
 **Run conditions.** Everything below was produced on:
 
 - machine: [AMD Ryzen 7 5700U (Radeon Graphics), 32GB RAM]
+- machine for every run dated 2026-12-09 or later (weeks 1 to 9 of
+  this write-up): [desktop, AMD Ryzen 7 7800X3D, NVIDIA RTX 4070 Ti Super]
 - model: [qwen3:4b-instruct]
 - served by: Ollama, one request at a time, locally
 - date: [2026-09-21]
@@ -787,7 +789,7 @@ Search is scoped to one resident before anything is scored, and
 
 At four hundred facts in the store, this design [still works but shows its
 limits. The store is one JSON file of about 81 KB (80.7 KB measured), and
-one load plus search took 1.04 ms on my laptop. Every call loads the whole
+one load plus search took 1.04 ms on my desktop. Every call loads the whole
 file and scores every fact of that resident, so cost grows with the
 store, not with k. k only bounds what reaches the model, not the work behind
 it. Keyword overlap also gets worse with more facts: more of them share words
@@ -1177,7 +1179,7 @@ started and once when it was resumed. The recorded state showed it [1] time:
 `['prepared', 'WROTE_ABOVE_INTERRUPT', 'SUBMITTED']`, with "duplicated side
 effects: none".
 
-Reproduced on my laptop (Windows) on 2026-12-10. The script first failed
+Reproduced on my desktop (Windows) on 2026-12-10. The script first failed
 with WinError 32: it deleted its database while still holding it open,
 which macOS and Linux allow and Windows does not. I moved the delete before
 the open, with a comment in the file.
@@ -1229,8 +1231,9 @@ Both produced the same outcomes. The naive version is not broken, it is
 unreliable, and "it worked when we tested it" is exactly the test it passes.
 Grouping costs about 10 seconds over five documents and halves the largest
 output, and `guard` is there for the failure we cannot reproduce. Live, on
-my laptop, the grouped extraction took about 4 seconds per invoice (3.3 to
-4.3 s), against 25 to 38 s on the course machine.
+my desktop (RTX 4070 Ti Super), the grouped extraction took about 4
+seconds per invoice (3.3 to 4.3 s), against 25 to 38 s on the course
+machine. The GPU is most likely most of that difference.
 
 ### The guard
 
