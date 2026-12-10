@@ -1022,3 +1022,176 @@ necessary, not sufficient; the generation half is measured separately.
   repository does not have, so the memory store still uses keyword search.
 - The compositional fix for Q05 (split, retrieve twice, merge) is described
   above but not built.
+
+## The application (assembled 2026-12-10)
+
+The weekly labs are now one system in `app/`, built on the course skeleton:
+`python -m app.run "<request>"` runs a request end to end and writes one
+trace. `python -m app.run --stages` shows weeks 2 to 8 built and only the
+week 9 stages (vision, checks) still stubs.
+
+    request -> memory.search (week 6 facts + week 7 retrieval)
+            -> router (week 3)
+                 request -> extractor (week 2, few-shot) -> approval gate (week 8)
+                 info    -> fixed plan (week 5) -> agent and tools (week 4)
+                            -> reviewer (week 5)
+                 others  -> the route's specialist prompt (week 3)
+            with the week 8 retry policy around memory search and the agent
+
+What was copied and what was decided:
+
+- week 2: my extractor, with the few-shot prompt week 2 chose, pasted in as
+  `SYSTEM`.
+- week 3: my router, kept although week 3 said "not yet". The open issue
+  (a prompt injection classified as other, sent to info by the policy
+  layer) is still open and is listed under Deferred.
+- week 4: my agent and the two tools, `persist=False` so the application
+  writes one trace per request.
+- week 5: the planner is a deliberate fixed plan, not a model call, because
+  week 5 measured the planner returning no valid plan in 5 of 6 attempts.
+  The validator is real and checks the steps against `tools.REGISTRY`. The
+  reviewer is real, because week 5 measured it rejecting the wrong fixes
+  (3 of 3).
+- weeks 6 and 7: `MemoryStore.search` returns the resident's facts first,
+  then the 3 best handbook passages (dense, 600/80). If retrieval is down,
+  the facts are still returned. The MCP `recall` tool still returns only
+  facts (`search_facts`).
+- week 8: my retry ladder, extended to the real errors the application
+  meets (model client timeouts, connection errors, rate limits, 500s,
+  matched by name); and the approval gate, a one-node LangGraph with a
+  SqliteSaver checkpoint that asks in the terminal.
+
+Two bugs found by running it, both fixed, both worth knowing:
+
+1. The first live run answered the bank-details question with "the handbook
+   does not cover which form is used", in 1 step with zero tool calls. The
+   pipeline had attached the three retrieved passages, none about bank
+   details, to the agent's question as "what is already known", and the
+   model concluded from them instead of searching. The same question passes
+   in the week 4 lab. Fix: the agent now gets only the resident's own facts
+   and searches the handbook itself.
+2. The second run searched and answered correctly ("Form R-12"), and the
+   reviewer rejected it: "Answer includes a form (R-12) not found in the
+   evidence". It was right by its own rules, because it had been shown the
+   retrieved passages instead of what the agent's search returned. Fix: the
+   agent records its tool results and the reviewer checks against those.
+   Third run: "You should use Form R-12 ...", approved, outcome ok.
+
+A reviewer is only as good as the evidence it is shown, and context that is
+not relevant can make an agent give up without looking.
+
+One more thing the first run showed: retrieval always returns its top 3,
+even when nothing is relevant. The badge-reader request carried a passage
+about civil status certificates as evidence at the approval gate. A
+similarity threshold would fix that; not built.
+
+## Week 8
+
+**Run conditions.** fault seed: [42] | attempts: [3] | base delay:
+[0.02 s in the matrix, 0.05 s in the graph] | max elapsed: [3.0 s] |
+LangGraph [1.x, installed 2026-12-10] | no model in the lab | date:
+[2026-12-10]
+
+### 1. Which errors are retryable
+
+Retryable: [ToolTimeout, RateLimited, ServerError: the upstream is having a
+moment, which is what a retry buys. In the application also the model
+client's timeouts, connection errors, rate limits and 500s.]
+
+Deliberately NOT retryable: [ContractDrift], because [the call succeeded and
+the response was valid; a field had been renamed. Retrying returns the same
+wrong shape again, as fast as the network allows, and then reports a
+failure that never happened.] Also not retried: anything else, such as a
+programming error or an authentication failure, where a retry turns a broken
+call into a slow broken call (or a locked account).
+
+The ladder: exponential backoff with full jitter (a random wait between 0
+and the doubled delay, so clients that failed together do not retry
+together), capped twice, by `attempts` and by `max_elapsed` for the whole
+ladder, then the fallback if there is one, then degrade or escalate as the
+policy says. Every attempt and its error is recorded.
+
+### 2. The fault matrix
+
+| | correct | WRONG | degraded | failed |
+|---|---|---|---|---|
+| baseline | 1 | 0 | 2 | 5 |
+| hardened | 2 | 0 | 5 | 1 |
+
+What hardening actually bought: [not more correct answers: one more (the
+flaky fault, which recovers on the second try). What it bought is four fewer
+outright failures. Timeout, rate limit and server error now get the cached
+fallback passage and an answer that says the fee is missing, instead of
+nothing at all. Contract drift is caught by `validate_fee` on the first
+call, with no retries, and reported as degraded. WRONG was 0 on both, so on
+this matrix no fault produced a confidently wrong answer even without
+validation; the drifted fee shows up as missing, not as a wrong number.]
+
+### 3. The empty result
+
+An empty result is not an error. My pipeline treats it as [the tool saying
+"not covered": it is not retried (asking again returns nothing again), the
+cheaper fallback is tried once, and if that is empty too, the answer says
+in its own text that no handbook passage was found and gives the help desk
+number], because [treating it as a success is how a pipeline answers a
+question from nothing, and treating it as an error would retry a call that
+worked].
+
+### 4. The gate
+
+Gated step: [submitting the case]. The others are not gated because [they
+are read-only: searching, looking up a fee and drafting an answer change
+nothing outside the system. Submitting logs a ticket that staff act on, so
+it is the one step that cannot be undone. Gating everything would train the
+approver to click through.]
+
+An unanswered approval after the timeout: [the verdict "timeout", which is
+treated as NOT submitted: the case is held for a person]. That protects
+[residents and staff from a ticket logged with nobody checking it, which
+is exactly the situation in batch mode, where nobody is there. The cost is
+that unattended runs never submit anything.] In the application, batch mode
+returns this default immediately instead of waiting.
+
+The approval payload carries [the action, the case id, the exact arguments
+that will be submitted, the evidence they came from, and whether the run was
+degraded and what is missing] and deliberately does not carry [a summary
+written by the model: the model whose judgment is being checked would also
+be writing the account of it].
+
+Resumed from a second process: `02_gate.py start` paused before `submit`
+and exited; `02_gate.py resume edit` in a new process picked it up, the
+approver changed the fee from 60 to 55, and it was submitted once:
+`SUBMITTED RB-2026-0042 (edited)`, recorded in
+`artifacts/week08_approval.json`. The edit path matters because the most
+common answer of an approver is "yes, with one field changed".
+
+In the application the gate asked in the terminal before logging "The badge
+reader at the town hall is broken.": I approved, and it was logged as an
+access request, urgency standard.
+
+### 5. The duplicate the state does not show
+
+I ran the course's `interrupt_smoke_test.py` (start, then resume approve
+from a second process), which has a side effect above the interrupt. It executed [2] times: the line printed once when the run
+started and once when it was resumed. The recorded state showed it [1] time:
+`['prepared', 'WROTE_ABOVE_INTERRUPT', 'SUBMITTED']`, with "duplicated side
+effects: none".
+
+Reproduced on my laptop (Windows) on 2026-12-10. The script first failed
+with WinError 32: it deleted its database while still holding it open,
+which macOS and Linux allow and Windows does not. I moved the delete before
+the open, with a comment in the file.
+
+What that means for anything my gated node does before it asks: [it runs
+again on every resume, and the state will not show it, because the first
+execution never returns and its result is discarded while its effect on the
+outside world is not. Above an interrupt, read only. My gate node in
+`app/graph.py` does nothing before `interrupt()`.]
+
+### Deferred
+
+- The OpenTelemetry homework (a trace with a retry, a fallback and the gate
+  visible) was not done.
+- The router's open issue from week 3 is carried into the application
+  unchanged.
+- No similarity threshold on retrieval (see above).
