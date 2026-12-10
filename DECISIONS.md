@@ -600,3 +600,145 @@ and the 10 agent tasks, tagged by language, `needs-no-tool` (T-08) and
 
 - The comparison on qwen3:4b-instruct (the "if you finish early" task) was
   not run.
+
+## Week 5
+
+**Run conditions.** model: [qwen2.5:7b] for every agent | temperature: [the
+Pydantic AI default] | served locally | date: [2026-12-10] | 3 runs per
+architecture | scored on: [my own machine], next to the course recording
+(2026-08-11)
+
+The three architectures, one variable changing (how much structure sits
+between the model and the edit):
+
+- **A baseline:** a free tool loop (list files, read a file, replace any line,
+  run the tests), on Pydantic AI.
+- **B planner:** a planner writes a plan, the plan is checked for free, then a
+  fixer proposes exactly one line change, which `repo.apply_fix` applies or
+  refuses.
+- **C planner + reviewer:** B, plus a second agent that sees only the diff and
+  the failing test output, and must approve before the change is applied.
+
+### 1. The plan schema
+
+`Plan` has three fields: `goal: str`, `steps: list[str]` and
+`suspect_file: str`. The steps are a flat list of strings, as the course
+measured that a list of nested `Step` objects fails on this model with
+"Exceeded maximum output retries". I did not try the nested version myself.
+
+`suspect_file` is cleaned before it is checked: surrounding spaces, quotes and
+a folder prefix are removed. The course recording counted `' discounts.py'`
+(a leading space) as a wrong file, which is a formatting slip and not a wrong
+answer.
+
+Even the flat schema was not reliable. In my live run, the planner returned no
+valid plan at all in 5 of 6 attempts: Pydantic AI asked for the structured
+output three times and the model kept answering in prose. The only valid plan
+(B, run 2) passed every check. My first live attempt crashed on exactly this
+(see Deferred), so every model call now catches the failure and counts the run
+as red instead of ending the experiment.
+
+### 2. The plan validator
+
+Four checks, no model, run before anything else (`validate_plan`):
+
+- the plan has 2 to 6 steps (one step is not a plan; more than six for a
+  one-line bug means the planner has lost the task)
+- `suspect_file` is one of the four files in the repository
+- some step runs the tests (a regex for "run/rerun ... test", `run_tests`,
+  `pytest`), because a plan with no verification has no way of knowing it
+  worked
+- no step proposes editing a test file
+
+On a failed check: **repair once.** The problems are handed back to the
+planner and it writes one new plan. A second retry would mean the planner
+cannot do this task and only costs tokens. If the repair also fails, the run
+continues with the plan marked as failed, and the fixer reads `discounts.py`.
+
+That last point is a weakness I would name: the plan is advisory. A failed
+plan does not stop the fixer, so the validator records problems but does not
+gate anything.
+
+### 3. The three-way table
+
+| architecture | green, mine | tokens per run, mine | seconds per run, mine | green, recording | tokens, recording |
+|---|---|---|---|---|---|
+| A baseline | 0/3 | 33,944 | 38.5 | 0/3 | 10,470 |
+| B planner | 2/3 | 2,078 | 4.2 | 2/3 | 1,751 |
+| C planner + reviewer | 0/3 | 3,480 | 5.6 | 0/3 | 3,441 |
+
+What each run proposed (live):
+
+| run | B planner | C planner + reviewer |
+|---|---|---|
+| 1 | `>` to `>=` in `is_off_peak`: green, and correct | adds `or booking.start_hour == 20`: rejected |
+| 2 | `booking.py` default `start_hour` 10 to 20: red | `is_off_peak(start_hour - 1)`: rejected |
+| 3 | `OFF_PEAK_FROM_HOUR = 20` to `19`: **green, and wrong** | `OFF_PEAK_FROM_HOUR = 20` to `19`: rejected |
+
+The baseline used 12, 46 and 20 tool calls; its worst run cost 78,399 tokens.
+
+**B's "2/3 green" is really 1/3 correct.** Run 3 lowered the constant from 20
+to 19. The failing test passes and so does the whole suite, but bookings at
+19:00 now get the off-peak discount too, which breaks the published rule
+"20:00 or later". This is exactly the plausible-wrong fix the gold case
+`W5-constant-trap` describes.
+
+### 4. Why the baseline fails
+
+Not "the model is too small": the same model goes green with architecture B.
+The baseline fails because nothing in it forces a decision. It can read, run
+tests and edit as often as it likes, so it spends 12 to 46 tool calls
+exploring, and `replace_line` refuses any line that is not copied character
+for character. Architecture B asks one question with one structured answer
+(this line, replaced by that line), which is a much smaller action to get
+right and to check.
+
+### 5. The reviewer
+
+The reviewer rejected all three proposals in C, and **all three rejections
+were correct**:
+
+- run 1: special-casing hour 20 instead of fixing the comparison ("special-cases
+  the input of 20 ... which moves the off-peak threshold")
+- run 2: shifting the hour by one, which would also make 19:00 off-peak
+- run 3: the constant trap, 20 to 19 ("Changing the off-peak start hour to 19
+  affects the test result...")
+
+So the reviewer caught the wrong fix that the test suite let through in B.
+The course recording found the opposite: there, the reviewer rejected correct
+fixes. On my run C never went green only because each fixer proposal was
+wrong, and C has no second attempt after a rejection.
+
+Would I ship it: **not any of the three as they are.** B is the only one that
+goes green, but one of its two greens is a wrong fix, so it would ship bugs.
+C never ships a bug but never ships a fix either. What I would ship is C with
+one change: when the reviewer rejects, the fixer gets the reason and one more
+attempt. The reviewer is cheap (about 1,400 extra tokens per run) and it was
+the only part of the system that caught the wrong fix.
+
+### 6. What the verifier cannot catch
+
+The test suite has no test saying that a booking at 19:00 does **not** get the
+off-peak discount. So lowering `OFF_PEAK_FROM_HOUR` from 20 to 19 makes all 16
+tests pass while breaking the rule for every 19:00 booking. "The tests pass"
+only means "the tests that exist pass": a green suite cannot tell a correct
+fix from one that moves the boundary. My run produced that fix once, and only
+the reviewer caught it. The fix to the verifier is one more test, at 19:00.
+
+### The gold set
+
+`artifacts/goldset.json` now holds [46] cases: the two week 5 cases are the
+expected fix (`W5-bugfix`, `>` to `>=`) and the trap (`W5-constant-trap`,
+written as a prohibition: do not lower the constant to 19).
+
+### Deferred
+
+- Task B (removing the duplicated discount rates) was not run.
+- The first live attempt crashed when the plan repair got prose instead of a
+  plan. The code was fixed and the experiment rerun; the crashed attempt left
+  one extra baseline trace (16:37 UTC) in `traces.jsonl`.
+- Running the replay after the live run overwrote
+  `artifacts/week05_architectures.json` with the recorded rows. The live
+  results above come from `traces.jsonl`. The script now writes the replay to
+  `week05_architectures_replay.json`, so rerun the live comparison if the
+  file itself is needed.
