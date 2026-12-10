@@ -882,3 +882,143 @@ raw dict.
 - The take-home (building the A2A channel ourselves) was not done.
 - The two extra scripts, `00_memory_checks.py` and `04_memory_on_off.py`,
   are mine, not course code.
+
+## Week 7
+
+**Run conditions.** chunker: [600 characters, 80 overlap] | embedding model:
+[nomic-embed-text:latest, 768 dimensions] | index: Chroma, in memory,
+cosine | k: [5] | served locally | date: [2026-12-10] | no generation step
+
+### 1. The chunker
+
+Size [600] characters, overlap [80], because [600 characters holds one
+short rule with its numbers and conditions, which is what the gold questions
+ask for, and 80 characters of overlap keeps a sentence cut at a boundary
+readable in the next chunk. The stride is 520.]
+
+Every chunk keeps its doc_id and section, and starts with
+"<document title> - <section heading>", because the heading is often the
+only place the topic word appears ("Fees", "Green waste").
+
+The corpus chunks to [84] pieces, not the course's 95. My chunker does not
+emit a last chunk when it would contain only text already inside the
+previous chunk's 80-character overlap; the course version keeps those
+duplicates.
+
+### 2. The embedding model
+
+[nomic-embed-text:latest], [768] dimensions. One full indexing run of 84
+chunks took [27.4] seconds the first time, and [1.0 and 0.5] seconds for the
+161-chunk and 57-chunk runs right after. The first run includes loading the
+model into memory: the same cold-start effect as week 1, and the real cost of
+embedding this corpus is about a second.
+
+### 3. The table
+
+Rank of the first gold chunk, and recall at 5 for dense retrieval.
+
+| qid | tags | dense rank | keyword rank | recall@5 |
+|---|---|---|---|---|
+| Q01 | distractor, superseded | 1 | 3 | 1.00 |
+| Q02 | rare-token | 1 | 1 | 1.00 |
+| Q03 | easy | 1 | 1 | 1.00 |
+| Q04 | vocabulary | 1 | 1 | 1.00 |
+| Q05 | multi-document | 11 | 7 | 0.00 |
+| Q06 | negation | 1 | 17 | 1.00 |
+| Q07 | easy | 1 | 1 | 1.00 |
+| Q08 | numeric | 1 | 1 | 1.00 |
+| Q09 | distractor | 1 | 2 | 1.00 |
+| Q10 | easy | 1 | 1 | 1.00 |
+| Q11 | easy | 1 | 6 | 1.00 |
+| Q12 | unanswerable | - | - | - |
+
+Dense beats keyword on 4 questions (Q01, Q06, Q09, Q11), keyword beats dense
+on 1 (Q05, where both fail). The course recording agrees on everything
+except Q02, where its keyword search ranked the gold chunk fourteenth.
+
+### 4. Good pipeline, or easy task?
+
+[The task is easy.] Ten small documents, each on a different subject, with
+questions that mostly use the documents' own words: rank one on ten of
+eleven says the questions are easy to tell apart, not that the pipeline would
+hold up on a real handbook with hundreds of overlapping pages. It is also why
+recall at 20 and precision at 5 were dropped: on 84 chunks they cannot vary.
+
+The question where dense beats keyword by the most is Q06, rank 1 against
+17. It asks "Do I need to **pay** for the communal shuttle bus?" and the
+document says travel is "**free of charge**". The two share almost no words,
+so keyword search has nothing to match, while the embeddings place "pay" and
+"free of charge" close together because they are about the same thing.
+
+### 5. The question that fails on both
+
+[Q05]: "I have just moved to Remerbaach and I own a car. What do I have to do
+at the commune?" Dense rank 11, keyword rank 7, recall at 5 zero.
+
+Why: [the answer is in two different documents, the arrival declaration
+(RB-ARRIVEE::Deadline) and the parking vignette (RB-VIGNETTE::How to apply).
+A single question becomes a single vector, which lands somewhere between the
+two topics and close to neither, so chunks that are only about moving, or
+only about cars, outrank both answers.]
+
+Does chunk size fix it: [no. The two answers are in different documents, so
+no chunk, however big, contains both. The sweep confirms it: dense rank 14 at
+300, 11 at 600, 12 at 1200, recall at 5 zero every time. The fix is to change
+the question, not the chunks: split it into "what must I do when I move in"
+and "what must I do as a car owner", retrieve for each, and merge.]
+
+### 6. The gold-set correction
+
+Q02's note claimed that a rare exact token (RB-1140b) is where dense retrieval
+loses and keyword search wins. My measurement says otherwise: [dense ranked
+the gold chunk first at every chunk size (300, 600, 1200). Keyword search
+ranked it first at 600 and 1200 and tenth at 300; the course recording had
+keyword at fourteenth]. Dense never lost.
+
+I rewrote the note in `goldset.py` to say what was measured, with the date
+and the conditions. One more thing the measurement showed: whether keyword
+search wins on a rare token depends on the tokenizer. Mine splits "RB-1140b"
+into "rb" and "1140b", and "1140b" appears only in that section, so keyword
+finds it at 600; at 300 the chunk holding the string has fewer of the
+question's other words and drops to tenth.
+
+What it cost to find: [nothing beyond running the table]. The claim was
+falsified by a measurement I was taking anyway, which is the point: the
+note was written by reasoning about what should happen, and nobody had
+checked it.
+
+### Homework: the chunk sweep
+
+Dense retrieval did not move at all: rank 1 on the same ten questions at
+300, 600 and 1200, and Q05 failed every time. Everything that moved was
+keyword search:
+
+| qid | keyword rank at 300 | at 600 | at 1200 |
+|---|---|---|---|
+| Q01 | 4 | 3 | 4 |
+| Q02 | 10 | 1 | 1 |
+| Q03 | 1 | 1 | 2 |
+| Q05 | 17 | 7 | 8 |
+| Q06 | 15 | 17 | 5 |
+| Q09 | 3 | 2 | 4 |
+| Q11 | 21 | 6 | 6 |
+
+Chunks: 161 at 300, 84 at 600, 57 at 1200. Q11 and Q02 are the questions
+small chunks hurt: a 300-character chunk holds fewer of the question's words,
+so a word-counting retriever loses it among other chunks. Q06 is the one
+large chunks help, because a 1200-character chunk gathers more of the
+question's words around "free of charge". On this corpus the chunk size
+matters for keyword search and not at all for dense retrieval, so I keep
+600.
+
+What this measurement still cannot tell me: whether the model would give a
+correct answer from the retrieved passages. Retrieval at rank one is
+necessary, not sufficient; the generation half is measured separately.
+
+### Deferred
+
+- Wiring this retriever into the week 6 memory store's `search` was not done.
+  The README's wiring step assumes an `app/` folder with `app.run` that this
+  repository does not have, so the memory store still uses keyword search.
+- The compositional fix for Q05 (split, retrieve twice, merge) is described
+  above but not built.
