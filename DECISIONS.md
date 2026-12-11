@@ -1877,7 +1877,7 @@ certification levels.
 
 | value | fostered or undermined | evidence from my project | intensity | likelihood | risk class |
 |---|---|---|---|---|---|
-| access to the public service | fostered | an answer at any hour, about 1.3 s per request (week 10 batch) | - | - | - |
+| access to the public service | fostered | an answer at any hour: 116 runs took 181 s on my desktop, about 1.6 s each (week 10 batch) | - | - | - |
 | accuracy and truthfulness | undermined | the week 4 agent invented a dog fee of 24.00 EUR; week 2 invented dates on 3 of 10; the week 5 reviewer blocks some of it, not all | 2 | 2 | MI |
 | privacy | undermined | every trace stores the resident's message, memory keeps facts 180 days, and `forget` does not reach traces or backups (week 6) | 2 | 3 | HI |
 | awareness that it is an AI | undermined | no reply says that an AI wrote it | 2 | 2 | MI |
@@ -1956,3 +1956,23 @@ A one-sentence AI notice on every first reply, a retention and deletion
 procedure that also covers traces and backups, and a Luxembourgish test set.
 All three are cheap, and the first two close the gaps on the only high-risk
 value.
+
+## Use of AI tools
+
+I used an AI assistant, Claude (Anthropic, model Claude Opus 5.5), through
+the Claude app throughout the project, from 2026-12-09 to 2026-12-11.
+
+What it did: it wrote most of the code that fills the lab TODOs in weeks 2
+to 12, assembled the application in `app/` from the course skeleton and my
+week by week code, wrote `starter/check_submission.py` from the course's
+description of the floor check, and drafted most of the text in this file
+from the results of my runs. It also found and explained bugs (the ones
+listed in each week's section).
+
+What I did: I wrote the week 1 section and the week 2 extractor, ran every
+script and every test on my own machine, chose what to keep, and reviewed
+the write-up. Every number in this file comes from a run on my machine with
+the conditions stated next to it; none were produced or estimated by the
+assistant. Results from replays are labelled as replays.
+
+I am responsible for all of it.
