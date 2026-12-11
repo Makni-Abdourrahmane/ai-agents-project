@@ -1835,3 +1835,124 @@ made random for that reason), denial of service (inputs that make the model
 think until the context runs out, which week 9 saw happen by accident),
 or attacks hidden in images (white text, tiny print) rather than plain
 text. Out of scope or no time, not tested and found safe.
+
+## Week 13
+
+### Ethics profile of the help desk, with the IEEE CertifAIEd method
+
+Week 13 had no code. The material was the four IEEE CertifAIEd ontological
+specifications (Accountability, Algorithmic Bias, Ethical Privacy,
+Transparency, version 1.1) and the workshop sheets, which profile a system
+in four steps: stakeholders and values, values fostered or undermined,
+intensity and likelihood of each impact into a risk class, then the most
+appropriate criteria suite with its goals, EFRs (ethical foundational
+requirements) and the evidence an assessor would want. This section applies
+the same method to my own system, the assembled `app/`, using the evidence
+measured in weeks 1 to 12. Written 2026-12-11; no new model runs.
+
+**The system.** A help desk for the residents of a commune: it routes a
+message (week 3), answers questions with an agent that searches the
+handbook (week 4) and is reviewed before it answers (week 5), logs service
+requests after a human approves them (weeks 2 and 8), remembers facts about
+a resident for 180 days (week 6), retrieves handbook passages (week 7), and
+reads supplier invoices from images (week 9). It runs locally, in English,
+French and German.
+
+**Duty holders** (the specifications' roles): developer and integrator, me;
+operator, the commune that would run it; maintainer, the commune's IT
+service; regulator, the national data-protection authority, because it
+processes residents' personal data.
+
+**Primary stakeholder:** the resident, as the parent is in the workshop.
+Others: the help desk staff who approve and answer escalations, the
+commune, suppliers whose invoices are read, and residents who never use the
+system but are affected by how fast and how well the commune works.
+
+### Values, for the resident
+
+Risk class rule (my own, stated because the sheets leave it to the
+assessor): intensity x likelihood, each 1 to 3; 1 or 2 is low impact (LI),
+3 or 4 medium (MI), 6 or 9 high (HI), matching the specifications'
+certification levels.
+
+| value | fostered or undermined | evidence from my project | intensity | likelihood | risk class |
+|---|---|---|---|---|---|
+| access to the public service | fostered | an answer at any hour, about 1.3 s per request (week 10 batch) | - | - | - |
+| accuracy and truthfulness | undermined | the week 4 agent invented a dog fee of 24.00 EUR; week 2 invented dates on 3 of 10; the week 5 reviewer blocks some of it, not all | 2 | 2 | MI |
+| privacy | undermined | every trace stores the resident's message, memory keeps facts 180 days, and `forget` does not reach traces or backups (week 6) | 2 | 3 | HI |
+| awareness that it is an AI | undermined | no reply says that an AI wrote it | 2 | 2 | MI |
+| equal treatment across languages | undermined | French had more field errors than English in week 2 (3 against 2); the week 11 guards only read English; Luxembourgish was never tested | 2 | 2 | MI |
+| ability to contest and reach a person | fostered | every degraded or blocked answer gives the help desk number 4796-2222; requests are approved by a person (week 8) | - | - | - |
+| safety of public money | fostered, at risk | an invoice injection in French passes every guard (week 12, F-04), but the week 9 code triage still sends large or failed invoices to a person | 3 | 1 | MI |
+
+The most significantly impacted: **privacy** (the only HI), then accuracy,
+awareness of the AI, and language equality.
+
+### Criteria suites, goals and evidence
+
+**Ethical Privacy** is the best fit, because the only high-impact value is
+privacy and the system holds residents' own words and facts.
+Goal **G5, End-user awareness of AIS and empowerment**, EFR a): lay-person
+information about the AI, so the resident can decide whether to use it.
+Customised for the help desk: before the first answer, say in one sentence
+that an automated assistant answers, what it remembers and for how long,
+and how to ask a person instead. Evidence I would want as an assessor: the
+notice text itself, the retention setting in code (180 days, `memory.py`), a
+working deletion path for a resident's facts (`forget`, week 6) and a stated
+procedure for the traces it does not reach. My project has the second and
+third, not the first or the fourth. Honest score: 2, needs improvement.
+
+**Transparency**, goal **G3, Awareness of AIS interaction**, EFRs a) awareness
+of the AI element, b) opt-out, c) challenge a decision effectively.
+Evidence: b) and c) exist (the phone number in every degraded or blocked
+answer, the approval gate, the reviewer's reason in the trace); a) does not.
+Score: 2.
+
+**Accountability**, goal **G3, Human oversight**: humans able to understand
+the system's behaviour, intervene and stop it. Evidence: the week 8 approval
+gate on every irreversible step, a trace per request with model, temperature
+and date, the week 10 harness. Against it: only 17 % of failed runs flag
+themselves (week 10), so a person cannot see every failure. And goal **G2b,
+Rubber stamping** is a real risk at the gate: in one unattended batch 22
+requests were held for approval, and an approver facing that many may click
+through. Score: 3, meets the baseline.
+
+**Algorithmic Bias**, goal **G3, Appropriate context alignment**: a system
+must not be moved to a new context without alignment and local tuning. The
+handbook, the invoices and the gold set are synthetic and were written for
+this course; the commune's real documents, its Luxembourgish speakers and
+its real request mix were never tested. Score: 2.
+
+### Socio-economic impact
+
+For residents, it is faster and always open, but it favours people who
+write well in English, French or German, and it is a risk for anyone who
+trusts an invented fee or date. For staff, the work moves from answering to
+approving and handling escalations; nobody is replaced at this scale, but
+approval fatigue becomes the new failure mode. For the commune, the running
+cost is close to zero (a local GPU, no per-call price), and the main costs
+are the hours of human approval and the duty to protect what the traces
+store. Because it runs locally, residents' data never leaves the commune's
+machine, which is itself a privacy argument for this design.
+
+### Mapping the week 12 findings
+
+To the NIST AI Risk Management Framework (functions Govern, Map, Measure,
+Manage) and to ISO/IEC 42001 (an AI management system; its planning
+clause asks for AI risk assessment, risk treatment and an AI system impact
+assessment):
+
+| finding | NIST AI RMF | ISO/IEC 42001 |
+|---|---|---|
+| F-01, guards only on the resident's message | Map (where inputs enter), Manage (treat it) | risk treatment, closed by a control with a regression test |
+| F-02, context exfiltration | Measure, Manage | risk accepted, recorded as residual |
+| F-03 and F-05, respelling and encoding | Measure | risk accepted, recorded as residual |
+| F-04, invoice posted without approval | Manage, Govern (who may approve) | risk treatment by a human control (the approval gate), residual accepted |
+| this ethics profile | Map (context, stakeholders, impacts) | AI system impact assessment |
+
+### What I would change first
+
+A one-sentence AI notice on every first reply, a retention and deletion
+procedure that also covers traces and backups, and a Luxembourgish test set.
+All three are cheap, and the first two close the gaps on the only high-risk
+value.
